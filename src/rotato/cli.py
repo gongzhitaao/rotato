@@ -1,138 +1,77 @@
-"""rotato CLI.
+"""rotato CLI: print your tokens from Bitwarden Secrets Manager by name.
 
-One entry point (the `rotato` console script) with two surfaces:
-
-  consumer  rotato install <uuid> …        register a secret on this machine
-            rotato print <name|uuid>        print the usable credential
-            rotato setup gitlab|git         wire git to an installed secret
-            rotato list secrets|rotators    list installed secrets / rotators
-  server    rotato refresh <name>           run a rotator (Cloud Run job)
-
-Backward-compatible: a bare `rotato <name>` (or the ROTATOR env var) with no
-recognized subcommand still runs a rotator, so the container ENTRYPOINT keeps
-working unchanged.
+rotato list            list secret names (from the local cache)
+rotato print <name>    print a secret's current value
+rotato refresh         re-fetch the secret names from Bitwarden
+rotato self update     upgrade rotato to the latest release
 """
 
 import argparse
+import importlib.metadata
 import os
-import sys
 
-from rotato import bws, rotators
-from rotato.consumer import config, credential, install, setup
-
-_SUBCOMMANDS = {"install", "print", "setup", "list", "refresh"}
+from rotato import config, credential, refresh, selfupdate
 
 
-def _run_rotator(name: str) -> int:
-    if not name:
-        print(
-            "usage: rotato refresh <rotator-name>  (or set ROTATOR)",
-            file=sys.stderr,
-        )
-        return 2
-    run = rotators.REGISTRY.get(name)
-    if run is None:
-        print(f"unknown rotator: {name}", file=sys.stderr)
-        return 2
-    # Let failures propagate: the traceback (incl. any RotationError break-glass
-    # value) goes to stderr -> Cloud Logging, and the non-zero exit trips the
-    # failure alert.
-    run(bws.BwsClient())
+def _cmd_list(args) -> int:
+    del args  # unused
+    for name in sorted(config.load_cache().secrets):
+        print(name)
+    return 0
+
+
+def _cmd_print(args) -> int:
+    print(credential.value_of(args.name))
     return 0
 
 
 def _cmd_refresh(args) -> int:
-    return _run_rotator(args.name or os.environ.get("ROTATOR", ""))
-
-
-def _cmd_install(args) -> int:
-    return install.run(
-        install.InstallArgs(
-            uuid=args.uuid,
-            name=args.name or "",
-            dry_run=args.dry_run,
-        )
-    )
-
-
-def _cmd_print(args) -> int:
-    print(credential.usable_credential(args.secret))
+    del args  # unused
+    refresh.refresh()
     return 0
 
 
-def _cmd_setup(args) -> int:
-    return setup.run(
-        setup.SetupArgs(
-            target=args.target,
-            name_or_uuid=args.secret,
-            user=args.user or "",
-            host=args.host or "",
-            git_file=args.file or "",
-            dry_run=args.dry_run,
-        )
-    )
+def _cmd_self_update(args) -> int:
+    del args  # unused
+    return selfupdate.run()
 
 
-def _cmd_list(args) -> int:
-    if args.what == "rotators":
-        for name in sorted(rotators.REGISTRY):
-            print(name)
-        return 0
-    secrets = config.load_secrets()
-    for name in sorted(secrets):
-        entry = secrets[name]
-        print(f"{name}\t{entry.kind}\t{entry.uuid}")
-    return 0
-
-
-def _complete_secrets(prefix, **_kwargs):
-    """Tab-complete installed secret names (never their values)."""
-    return [name for name in config.load_secrets() if name.startswith(prefix)]
-
-
-def _complete_rotators(prefix, **_kwargs):
-    """Tab-complete rotator names from the registry."""
-    return [name for name in rotators.REGISTRY if name.startswith(prefix)]
+def _complete_names(prefix, **_kwargs):
+    """Tab-complete cached secret names (never their values)."""
+    return [n for n in config.load_cache().secrets if n.startswith(prefix)]
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="rotato")
-    sub = parser.add_subparsers(dest="command")
-
-    p_install = sub.add_parser(
-        "install", help="register a secret on this machine"
+    parser = argparse.ArgumentParser(
+        prog="rotato",
+        description="Print your tokens from Bitwarden Secrets Manager by name.",
     )
-    p_install.add_argument("uuid", help="Bitwarden secret uuid")
-    p_install.add_argument("--name", help="friendly name (default: BWS key)")
-    p_install.add_argument("--dry-run", action="store_true")
-    p_install.set_defaults(func=_cmd_install)
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s " + importlib.metadata.version("rotato"),
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
 
-    p_print = sub.add_parser("print", help="print the usable credential")
+    sub.add_parser("list", help="list secret names").set_defaults(
+        func=_cmd_list
+    )
+
+    p_print = sub.add_parser("print", help="print a secret's current value")
     p_print.add_argument(
-        "secret", help="installed name or uuid"
-    ).completer = _complete_secrets
+        "name", help="secret name (see 'rotato list')"
+    ).completer = _complete_names
     p_print.set_defaults(func=_cmd_print)
 
-    p_setup = sub.add_parser("setup", help="wire git to an installed secret")
-    p_setup.add_argument("target", choices=["gitlab", "git"])
-    p_setup.add_argument(
-        "secret", help="installed name or uuid"
-    ).completer = _complete_secrets
-    p_setup.add_argument("--user", help="git username (required)")
-    p_setup.add_argument("--host", help="git host (required for 'git')")
-    p_setup.add_argument("--file", help="git config file (default: --global)")
-    p_setup.add_argument("--dry-run", action="store_true")
-    p_setup.set_defaults(func=_cmd_setup)
+    sub.add_parser(
+        "refresh", help="re-fetch secret names from Bitwarden"
+    ).set_defaults(func=_cmd_refresh)
 
-    p_list = sub.add_parser("list", help="list installed secrets / rotators")
-    p_list.add_argument("what", choices=["secrets", "rotators"])
-    p_list.set_defaults(func=_cmd_list)
-
-    p_refresh = sub.add_parser("refresh", help="run a rotator (server-side)")
-    p_refresh.add_argument(
-        "name", nargs="?", help="rotator name (or ROTATOR)"
-    ).completer = _complete_rotators
-    p_refresh.set_defaults(func=_cmd_refresh)
+    p_self = sub.add_parser("self", help="manage rotato itself")
+    self_sub = p_self.add_subparsers(dest="self_command", required=True)
+    self_sub.add_parser(
+        "update", help="upgrade rotato to the latest release"
+    ).set_defaults(func=_cmd_self_update)
 
     return parser
 
@@ -141,23 +80,12 @@ def main(argv=None) -> int:
     parser = _build_parser()
 
     # Shell completion (argcomplete). Imported and invoked only while actually
-    # completing, so normal runs and the server-side refresh don't pay for it.
+    # completing, so normal runs don't pay for it.
     # Activate with: eval "$(register-python-argcomplete rotato)"
     if os.environ.get("_ARGCOMPLETE"):
         import argcomplete  # pylint: disable=import-outside-toplevel
 
         argcomplete.autocomplete(parser)
-
-    argv = list(sys.argv[1:] if argv is None else argv)
-
-    # Legacy: bare `rotato <name>` (or ROTATOR env) still runs a rotator, so the
-    # container ENTRYPOINT ["rotato"] keeps working. Only fall through when the
-    # first token is neither a known subcommand nor an option.
-    legacy = not argv or (
-        argv[0] not in _SUBCOMMANDS and not argv[0].startswith("-")
-    )
-    if legacy:
-        return _run_rotator(argv[0] if argv else os.environ.get("ROTATOR", ""))
 
     args = parser.parse_args(argv)
     return args.func(args)
