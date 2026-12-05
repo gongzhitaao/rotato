@@ -116,26 +116,13 @@ rotato setup gitlab gitlab-pat --user <git-user>      # gitlab.com (default host
 rotato setup git    <name> --user <u> --host <host>   # any other git host
 #+end_src
 
-*** GitHub App (no self-rotating PAT)
+*** GitHub
 
-GitHub user PATs can't rotate themselves, so GitHub uses a /GitHub App/: the
-standing secret is the App's *private key* (in Bitwarden), and each git op mints
-a fresh ~1h *installation token* from it — nothing long-lived hits disk and
-there is no scheduled rotator job. Per machine, generate a separate private key
-in the App (so you can revoke one machine without re-keying the rest) and seed
-its PEM as a Bitwarden secret. Then install it as a ~--github~ secret and wire
-git:
-
-#+begin_src bash
-rotato install <pem-uuid> --name gh-laptop --github \
-    --app-id <app-or-client-id> --installation-id <installation-id>
-rotato setup github gh-laptop
-#+end_src
-
-The App ID and installation ID (recorded at install time, not secret) let
-~rotato print gh-laptop~ mint the installation token; ~setup github~ wires git to
-call it with username ~x-access-token~. Scope the App tightly (specific repos,
-~contents~ read/write).
+GitHub PATs can't rotate themselves, so there is no GitHub rotator: create a
+PAT, store it in Bitwarden, and rotate it by hand. ~rotato install~ it like any
+other token and read it with ~rotato print~. (GitHub App mode, which minted
+short-lived installation tokens from an App private key, was removed in 0.4.0;
+re-install any ~github-app~ entry over a PAT secret.)
 
 *** Shell completion
 
@@ -235,7 +222,6 @@ src/rotato/rotators/__init__.py   name -> rotator registry
 src/rotato/consumer/config.py     ~/.config/rotato paths + installed-secret registry
 src/rotato/consumer/install.py    rotato install: register a secret on this machine
 src/rotato/consumer/credential.py rotato print: emit the usable credential
-src/rotato/consumer/github.py     mint a GitHub App installation token
 src/rotato/consumer/setup.py      rotato setup: wire git to an installed secret
 src/rotato/**/*_test.py           colocated pytest tests (foo.py -> foo_test.py)
 Dockerfile                        multi-stage: uv builds the venv; python:3.14, non-root

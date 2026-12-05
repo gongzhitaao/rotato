@@ -7,6 +7,7 @@
 import argparse
 
 import argcomplete
+import pytest
 
 import rotato.cli as cli
 
@@ -62,14 +63,17 @@ def test_print_outputs_credential(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "SECRET"
 
 
-def test_install_github_requires_app_id(capsys):
-    assert cli.main(["install", "some-uuid", "--github"]) == 2
-    assert "--app-id" in capsys.readouterr().err
+@pytest.mark.parametrize("flag", ["--github", "--app-id=1"])
+def test_install_github_app_flags_removed(flag):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["install", "some-uuid", flag])
+    assert exc.value.code == 2
 
 
-def test_install_app_id_without_github_errors(capsys):
-    assert cli.main(["install", "some-uuid", "--app-id", "1"]) == 2
-    assert "--github" in capsys.readouterr().err
+def test_setup_github_target_removed():
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["setup", "github", "gh"])
+    assert exc.value.code == 2
 
 
 def test_install_dry_run(monkeypatch, capsys, tmp_path):

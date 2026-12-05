@@ -1,17 +1,15 @@
 """`rotato print` — emit the usable credential for an installed secret.
 
 Resolves a name or uuid against the installed registry (errors if not
-installed) and returns the credential you would actually use:
-
-  kind "token"       -> the stored value (e.g. a PAT), verbatim
-  kind "github-app"  -> a freshly minted GitHub App installation token
+installed) and returns the stored token (e.g. a PAT), verbatim apart from a
+trailing newline.
 
 This is the single fetch primitive; `setup` wires git to call it, and it is
 also usable directly for env vars, app config, CI, etc.
 """
 
 from rotato import bws
-from rotato.consumer import config, github
+from rotato.consumer import config
 
 
 def _raw_value(uuid: str) -> str:
@@ -39,11 +37,7 @@ def _protocol_safe(value: str) -> str:
 
 
 def usable_credential(name_or_uuid: str) -> str:
-    """The credential to use for an installed secret (mints for App entries)."""
-    _, entry = config.resolve(name_or_uuid)
-    if entry.kind == config.KIND_GITHUB_APP:
-        pem = _raw_value(entry.uuid)
-        return _protocol_safe(
-            github.mint_token(pem, entry.app_id, entry.installation_id)
-        )
+    """The credential to use for an installed secret."""
+    name, entry = config.resolve(name_or_uuid)
+    config.require_token(name, entry)
     return _protocol_safe(_raw_value(entry.uuid))

@@ -5,11 +5,7 @@ Records a name -> entry in secrets.json so the secret can be used locally
 read-only Bitwarden token exists (prompts on first run, kept thereafter).
 No git, no `--user` — wiring a tool to a secret is `rotato setup`.
 
-Two kinds:
-  token   (default)  the stored value is the credential (e.g. a GitLab PAT).
-  --github           the stored value is a GitHub App private key (PEM); a
-                     short-lived installation token is minted from it on use.
-                     Needs --app-id and --installation-id.
+The stored value is the credential itself (e.g. a GitLab or GitHub PAT).
 """
 
 import dataclasses
@@ -25,9 +21,6 @@ from rotato.consumer import config
 class InstallArgs:
     uuid: str
     name: str = ""
-    github: bool = False
-    app_id: str = ""
-    installation_id: str = ""
     dry_run: bool = False
 
 
@@ -59,14 +52,13 @@ def _default_name(uuid: str) -> str:
 
 
 def run(args: InstallArgs) -> int:
-    kind = config.KIND_GITHUB_APP if args.github else config.KIND_TOKEN
     name = args.name or "<name from Bitwarden>"
 
     print("This will:")
     print(
         f"  1. ensure this machine's read-only token -> {config.token_file()}"
     )
-    print(f"  2. record {name} -> {args.uuid} (kind: {kind})")
+    print(f"  2. record {name} -> {args.uuid}")
     print(f"     in {config.secrets_file()}")
     print()
 
@@ -93,18 +85,9 @@ def run(args: InstallArgs) -> int:
             file=sys.stderr,
         )
 
-    entry = config.Entry(
-        uuid=args.uuid,
-        kind=kind,
-        app_id=args.app_id,
-        installation_id=args.installation_id,
-    )
-    config.record_secret(name, entry)
-    print(f"installed '{name}' -> {args.uuid} (kind: {kind})")
+    config.record_secret(name, config.Entry(uuid=args.uuid))
+    print(f"installed '{name}' -> {args.uuid}")
     print()
     print(f"use it:   rotato print {name}")
-    if kind == config.KIND_GITHUB_APP:
-        print(f"wire git: rotato setup github {name}")
-    else:
-        print(f"wire git: rotato setup gitlab {name} --user <git-user>")
+    print(f"wire git: rotato setup gitlab {name} --user <git-user>")
     return 0
