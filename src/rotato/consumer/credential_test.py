@@ -22,32 +22,16 @@ def test_token_entry_returns_raw_value(monkeypatch):
     assert credential.usable_credential("gl") == "PATVALUE"
 
 
-def test_github_app_entry_mints_token(monkeypatch):
-    config.record_secret(
-        "gh",
-        config.Entry(
-            uuid="P",
-            kind=config.KIND_GITHUB_APP,
-            app_id="1",
-            installation_id="2",
-        ),
-    )
-    monkeypatch.setattr(credential, "_raw_value", lambda u: "PEMDATA")
-    seen = {}
+def test_legacy_github_app_entry_refused_without_fetch(monkeypatch):
+    # The stored value is a private key: refuse before even fetching it.
+    config.record_secret("gh", config.Entry(uuid="P", kind="github-app"))
 
-    def fake_mint(
-        pem, app_id, installation_id, api=credential.github.DEFAULT_API
-    ):
-        seen.update(
-            pem=pem, app_id=app_id, installation_id=installation_id, api=api
-        )
-        return "ghs_minted"
+    def no_fetch(uuid):
+        raise AssertionError("must not fetch a github-app secret")
 
-    monkeypatch.setattr(credential.github, "mint_token", fake_mint)
-    assert credential.usable_credential("gh") == "ghs_minted"
-    assert seen["pem"] == "PEMDATA"
-    assert seen["app_id"] == "1"
-    assert seen["installation_id"] == "2"
+    monkeypatch.setattr(credential, "_raw_value", no_fetch)
+    with pytest.raises(SystemExit, match="no longer supported"):
+        credential.usable_credential("gh")
 
 
 def test_uninstalled_exits():

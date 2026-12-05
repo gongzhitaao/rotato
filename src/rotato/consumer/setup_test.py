@@ -47,23 +47,6 @@ def test_gitlab_writes_username_and_password_helper(calls):
     assert "username=" not in helper  # token mode: password only
 
 
-def test_github_writes_helper_and_no_username_config(calls):
-    config.record_secret(
-        "gh",
-        config.Entry(
-            uuid="P",
-            kind=config.KIND_GITHUB_APP,
-            app_id="1",
-            installation_id="2",
-        ),
-    )
-    setup.run(setup.SetupArgs(target="github", name_or_uuid="gh"))
-    assert not any(c[-2].endswith(".username") for c in calls)
-    helper = _helper_value(calls)
-    assert "username=x-access-token" in helper
-    assert "/opt/rotato print gh" in helper
-
-
 def test_git_target_writes_username_and_helper(calls):
     config.record_secret("tok", config.Entry(uuid="U"))
     rc = setup.run(
@@ -111,20 +94,26 @@ def test_git_requires_host(calls):
     assert rc == 2
 
 
-def test_github_rejects_token_kind(calls):
+def test_refuses_legacy_github_app_entry(calls):
+    config.record_secret("gh", config.Entry(uuid="P", kind="github-app"))
+    with pytest.raises(SystemExit, match="no longer supported"):
+        setup.run(
+            setup.SetupArgs(target="git", name_or_uuid="gh", user="a", host="h")
+        )
+    assert calls == []
+
+
+def test_helper_format_is_unchanged(calls):
+    # Existing git configs hold this exact string; keep it byte-stable.
     config.record_secret("gitlab-pat", config.Entry(uuid="U"))
-    rc = setup.run(setup.SetupArgs(target="github", name_or_uuid="gitlab-pat"))
-    assert rc == 2
-
-
-def test_gitlab_rejects_github_app_kind(calls):
-    config.record_secret(
-        "gh", config.Entry(uuid="P", kind=config.KIND_GITHUB_APP)
+    setup.run(
+        setup.SetupArgs(target="gitlab", name_or_uuid="gitlab-pat", user="a")
     )
-    rc = setup.run(
-        setup.SetupArgs(target="gitlab", name_or_uuid="gh", user="alice")
+    assert _helper_value(calls) == (
+        '!f() { test "$1" = get || return 0; '
+        "v=$(/opt/rotato print gitlab-pat) || exit 1; "
+        "printf 'password=%s\\n' \"$v\"; }; f"
     )
-    assert rc == 2
 
 
 def test_uninstalled_exits(calls):

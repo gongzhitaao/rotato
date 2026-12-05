@@ -41,20 +41,33 @@ def test_resolve_uninstalled_uuid_exits():
         config.resolve(_UUID)
 
 
-def test_github_app_entry_roundtrip():
-    config.record_secret(
-        "gh",
-        config.Entry(
-            uuid=_UUID,
-            kind=config.KIND_GITHUB_APP,
-            app_id="123",
-            installation_id="456",
+def test_reads_legacy_github_app_entry(tmp_path):
+    # rotato <= 0.3 wrote github-app entries; they still load (to be refused).
+    (tmp_path / "secrets.json").write_text(
+        json.dumps(
+            {
+                "gh": {
+                    "uuid": _UUID,
+                    "kind": "github-app",
+                    "app_id": "1",
+                    "installation_id": "2",
+                }
+            }
         ),
+        encoding="utf-8",
     )
     _, entry = config.resolve("gh")
-    assert entry.kind == config.KIND_GITHUB_APP
-    assert entry.app_id == "123"
-    assert entry.installation_id == "456"
+    assert entry.kind == "github-app"
+    assert entry.to_json() == {"uuid": _UUID, "kind": "github-app"}
+
+
+def test_require_token_accepts_token():
+    config.require_token("a", config.Entry(uuid=_UUID))
+
+
+def test_require_token_refuses_other_kinds():
+    with pytest.raises(SystemExit, match="no longer supported"):
+        config.require_token("gh", config.Entry(uuid=_UUID, kind="github-app"))
 
 
 def test_record_dedupes_by_name():

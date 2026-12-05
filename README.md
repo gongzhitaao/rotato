@@ -19,11 +19,7 @@ uv tool install rotato      # or: pipx install rotato
 Register a secret on the machine, then use it — no repo checkout required.
 
 ```bash
-# a plain token (e.g. a GitLab PAT)
-rotato install <secret-uuid> --name gitlab-pat
-
-# a GitHub App private key (a short-lived installation token is minted on use)
-rotato install <pem-uuid> --name gh --github --app-id <id> --installation-id <id>
+rotato install <secret-uuid> --name gitlab-pat   # a token, e.g. a GitLab PAT
 ```
 
 `install` records the secret (and, on first run, prompts for this machine's
@@ -39,10 +35,9 @@ Wire git to an installed secret (writes a credential helper that calls
 `rotato print`, so rotations are picked up automatically):
 
 ```bash
-rotato setup gitlab <name> --user <git-user>    # gitlab.com
-rotato setup github <name>                      # github.com (App installation token)
+rotato setup gitlab <name> --user <git-user>      # gitlab.com
 rotato setup git    <name> --user <u> --host <h>  # any git host
-git -C <a-repo> ls-remote                        # git now authenticates via Bitwarden
+git -C <a-repo> ls-remote                         # git now authenticates via Bitwarden
 ```
 
 ## Shell completion
@@ -70,7 +65,7 @@ register-python-argcomplete -s fish rotato > ~/.config/fish/completions/rotato.f
 ```
 
 Then `rotato <tab>` lists subcommands, `rotato print <tab>` lists installed
-secrets, `rotato setup <tab>` lists `github gitlab git`, and so on.
+secrets, `rotato setup <tab>` lists `gitlab git`, and so on.
 
 ## Server side
 

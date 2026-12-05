@@ -5,9 +5,10 @@ ROTATO_CONFIG_DIR, or a single file with ROTATO_TOKEN_FILE /
 ROTATO_SECRETS_FILE) — never in a repo checkout:
 
   token         this machine's read-only BWS access token (chmod 600)
-  secrets.json  installed entries: name -> {uuid, kind, ...}. `kind` is
-                "token" (the stored value is the credential) or "github-app"
-                (the stored value is a PEM; a token is minted from it).
+  secrets.json  installed entries: name -> {uuid, kind}. The only supported
+                `kind` is "token" (the stored value is the credential). Other
+                kinds, e.g. "github-app" from rotato <= 0.3, are still read so
+                `print`/`setup` can refuse them with a clear error.
 """
 
 import dataclasses
@@ -16,7 +17,6 @@ import os
 import pathlib
 
 KIND_TOKEN = "token"
-KIND_GITHUB_APP = "github-app"
 
 
 @dataclasses.dataclass
@@ -25,8 +25,6 @@ class Entry:
 
     uuid: str
     kind: str = KIND_TOKEN
-    app_id: str = ""
-    installation_id: str = ""
 
     @classmethod
     def from_json(cls, value) -> "Entry":
@@ -36,16 +34,10 @@ class Entry:
         return cls(
             uuid=value["uuid"],
             kind=value.get("kind", KIND_TOKEN),
-            app_id=value.get("app_id", ""),
-            installation_id=value.get("installation_id", ""),
         )
 
     def to_json(self) -> dict:
-        data = {"uuid": self.uuid, "kind": self.kind}
-        if self.kind == KIND_GITHUB_APP:
-            data["app_id"] = self.app_id
-            data["installation_id"] = self.installation_id
-        return data
+        return {"uuid": self.uuid, "kind": self.kind}
 
 
 def config_dir() -> pathlib.Path:
@@ -132,3 +124,17 @@ def resolve(name_or_uuid: str) -> tuple[str, Entry]:
         f"rotato: {name_or_uuid!r} is not installed; "
         f"run 'rotato install' first (see {secrets_file()})"
     )
+
+
+def require_token(name: str, entry: Entry) -> None:
+    """Refuse an entry whose kind this rotato no longer supports.
+
+    In particular a "github-app" entry (rotato <= 0.3) stores a private key, not
+    a credential: never emit it. Re-install it as a plain token instead.
+    """
+    if entry.kind != KIND_TOKEN:
+        raise SystemExit(
+            f"rotato: '{name}' is a '{entry.kind}' entry, which is no longer "
+            f"supported; store a token in Bitwarden and re-run "
+            f"'rotato install <uuid> --name {name}'"
+        )

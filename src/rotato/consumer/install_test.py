@@ -32,20 +32,13 @@ def test_token_records_entry_and_writes_token(env):
     assert entry.kind == config.KIND_TOKEN
 
 
-def test_github_records_app_metadata(env):
-    install.run(
-        install.InstallArgs(
-            uuid="P1",
-            name="gh",
-            github=True,
-            app_id="123",
-            installation_id="456",
-        )
-    )
+def test_reinstall_replaces_legacy_github_app_entry(env):
+    # The migration path: re-install the name over a PAT secret.
+    config.record_secret("gh", config.Entry(uuid="PEM", kind="github-app"))
+    install.run(install.InstallArgs(uuid="PAT", name="gh"))
     entry = config.load_secrets()["gh"]
-    assert entry.kind == config.KIND_GITHUB_APP
-    assert entry.app_id == "123"
-    assert entry.installation_id == "456"
+    assert entry.uuid == "PAT"
+    assert entry.kind == config.KIND_TOKEN
 
 
 def test_default_name_from_bitwarden(env, monkeypatch):

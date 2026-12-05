@@ -4,7 +4,7 @@ One entry point (the `rotato` console script) with two surfaces:
 
   consumer  rotato install <uuid> …        register a secret on this machine
             rotato print <name|uuid>        print the usable credential
-            rotato setup github|gitlab|git  wire git to an installed secret
+            rotato setup gitlab|git         wire git to an installed secret
             rotato list secrets|rotators    list installed secrets / rotators
   server    rotato refresh <name>           run a rotator (Cloud Run job)
 
@@ -46,27 +46,10 @@ def _cmd_refresh(args) -> int:
 
 
 def _cmd_install(args) -> int:
-    if args.github and (not args.app_id or not args.installation_id):
-        print(
-            "error: --app-id and --installation-id are required with --github",
-            file=sys.stderr,
-        )
-        return 2
-    if (args.app_id or args.installation_id) and not args.github:
-        print(
-            "error: --app-id/--installation-id only apply with --github; "
-            "add --github to install a GitHub App (they are ignored for a "
-            "plain token)",
-            file=sys.stderr,
-        )
-        return 2
     return install.run(
         install.InstallArgs(
             uuid=args.uuid,
             name=args.name or "",
-            github=args.github,
-            app_id=args.app_id or "",
-            installation_id=args.installation_id or "",
             dry_run=args.dry_run,
         )
     )
@@ -121,13 +104,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_install.add_argument("uuid", help="Bitwarden secret uuid")
     p_install.add_argument("--name", help="friendly name (default: BWS key)")
-    p_install.add_argument(
-        "--github", action="store_true", help="a GitHub App PEM (mints tokens)"
-    )
-    p_install.add_argument("--app-id", help="App/Client ID (required --github)")
-    p_install.add_argument(
-        "--installation-id", help="installation ID (required --github)"
-    )
     p_install.add_argument("--dry-run", action="store_true")
     p_install.set_defaults(func=_cmd_install)
 
@@ -138,11 +114,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_print.set_defaults(func=_cmd_print)
 
     p_setup = sub.add_parser("setup", help="wire git to an installed secret")
-    p_setup.add_argument("target", choices=["github", "gitlab", "git"])
+    p_setup.add_argument("target", choices=["gitlab", "git"])
     p_setup.add_argument(
         "secret", help="installed name or uuid"
     ).completer = _complete_secrets
-    p_setup.add_argument("--user", help="git username (required, gitlab/git)")
+    p_setup.add_argument("--user", help="git username (required)")
     p_setup.add_argument("--host", help="git host (required for 'git')")
     p_setup.add_argument("--file", help="git config file (default: --global)")
     p_setup.add_argument("--dry-run", action="store_true")
