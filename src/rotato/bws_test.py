@@ -1,6 +1,6 @@
 """Tests for the read-only Bitwarden wrapper (SDK faked)."""
 
-# pylint: disable=redefined-outer-name
+# pylint: disable=redefined-outer-name,protected-access
 
 import types
 import uuid
@@ -29,7 +29,8 @@ class FakeSecrets:
 
     def get(self, secret_id):
         if self.fail:
-            return _err("Secret not found")
+            # the real SDK raises rather than returning success=False
+            raise Exception("[404 Not Found] Resource not found.")  # pylint: disable=broad-exception-raised
         assert secret_id == str(_ID)
         return _ok(
             types.SimpleNamespace(value="VAL", organization_id=_ORG, id=_ID)
@@ -49,8 +50,13 @@ class FakeSdk:
         self._secrets = FakeSecrets(fail)
 
     def auth(self):
-        resp = _ok(None) if self.login_ok else _err("Invalid access token")
-        return types.SimpleNamespace(login_access_token=lambda token: resp)
+        def login(token):
+            assert token
+            if not self.login_ok:
+                raise Exception("[401] Invalid access token")  # pylint: disable=broad-exception-raised
+            return _ok(None)
+
+        return types.SimpleNamespace(login_access_token=login)
 
     def secrets(self):
         return self._secrets
@@ -91,5 +97,12 @@ def test_login_failure_exits_cleanly(sdk):
 
 def test_request_failure_exits_cleanly(sdk):
     sdk(fail=True)
-    with pytest.raises(SystemExit, match="Secret not found"):
+    with pytest.raises(SystemExit, match="404 Not Found"):
+        bws.BwsClient("TOK").get_value(str(_ID))
+
+
+def test_in_band_failure_exits_cleanly(sdk):
+    fake = sdk()
+    fake._secrets.get = lambda secret_id: _err("in-band failure")
+    with pytest.raises(SystemExit, match="in-band failure"):
         bws.BwsClient("TOK").get_value(str(_ID))
