@@ -1,6 +1,6 @@
-"""Tests for the rotato CLI dispatcher."""
+"""Tests for the rotato CLI."""
 
-# Completion tests reach the module's private completer helpers and introspect
+# Completion tests reach the module's private completer and introspect
 # argparse internals.
 # pylint: disable=protected-access
 
@@ -11,157 +11,83 @@ import pytest
 
 import rotato.cli as cli
 
-# --- rotator dispatch (server side) ---
 
-
-def _stub_registry(monkeypatch):
-    seen = {}
-    monkeypatch.setattr(
-        cli.rotators,
-        "REGISTRY",
-        {"myrot": lambda store: seen.update(store=store)},
+@pytest.fixture(autouse=True)
+def _isolate(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROTATO_CONFIG_DIR", str(tmp_path))
+    cli.config.save_cache(
+        cli.config.Cache({"gitlab_default": "U1", "raas": "U2"}, "ORG")
     )
-    monkeypatch.setattr(cli.bws, "BwsClient", lambda: "CLIENT")
-    return seen
 
 
-def test_legacy_bare_name_dispatches(monkeypatch):
-    seen = _stub_registry(monkeypatch)
-    assert cli.main(["myrot"]) == 0
-    assert seen["store"] == "CLIENT"
+def test_list_prints_sorted_names_only(capsys):
+    assert cli.main(["list"]) == 0
+    assert capsys.readouterr().out == "gitlab_default\nraas\n"
+
+
+def test_print_outputs_value(monkeypatch, capsys):
+    monkeypatch.setattr(cli.credential, "value_of", lambda n: f"VALUE-{n}")
+    assert cli.main(["print", "raas"]) == 0
+    assert capsys.readouterr().out == "VALUE-raas\n"
 
 
 def test_refresh_dispatches(monkeypatch):
-    seen = _stub_registry(monkeypatch)
-    assert cli.main(["refresh", "myrot"]) == 0
-    assert seen["store"] == "CLIENT"
+    calls = []
+    monkeypatch.setattr(cli.refresh, "refresh", lambda: calls.append(1))
+    assert cli.main(["refresh"]) == 0
+    assert calls == [1]
 
 
-def test_refresh_env_fallback(monkeypatch):
-    seen = _stub_registry(monkeypatch)
-    monkeypatch.setenv("ROTATOR", "myrot")
-    assert cli.main([]) == 0
-    assert seen["store"] == "CLIENT"
+def test_self_update_dispatches(monkeypatch):
+    monkeypatch.setattr(cli.selfupdate, "run", lambda: 7)
+    assert cli.main(["self", "update"]) == 7
 
 
-def test_unknown_rotator_returns_2(capsys):
-    assert cli.main(["definitely-not-a-rotator"]) == 2
-    assert "unknown rotator" in capsys.readouterr().err
-
-
-def test_refresh_no_name_returns_2(monkeypatch):
-    monkeypatch.delenv("ROTATOR", raising=False)
-    assert cli.main([]) == 2
-
-
-# --- consumer subcommands ---
-
-
-def test_print_outputs_credential(monkeypatch, capsys):
-    monkeypatch.setattr(cli.credential, "usable_credential", lambda s: "SECRET")
-    assert cli.main(["print", "gitlab-pat"]) == 0
-    assert capsys.readouterr().out.strip() == "SECRET"
-
-
-@pytest.mark.parametrize("flag", ["--github", "--app-id=1"])
-def test_install_github_app_flags_removed(flag):
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["self"],
+        ["install", "uuid"],
+        ["setup", "gitlab", "x"],
+        ["gitlab-pat"],
+        ["list", "secrets"],
+    ],
+)
+def test_removed_or_incomplete_commands_exit_2(argv):
     with pytest.raises(SystemExit) as exc:
-        cli.main(["install", "some-uuid", flag])
+        cli.main(argv)
     assert exc.value.code == 2
 
 
-def test_setup_github_target_removed():
+def test_version(capsys):
     with pytest.raises(SystemExit) as exc:
-        cli.main(["setup", "github", "gh"])
-    assert exc.value.code == 2
+        cli.main(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith("rotato ")
 
 
-def test_install_dry_run(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("ROTATO_CONFIG_DIR", str(tmp_path))
-    assert cli.main(["install", "some-uuid", "--name", "n", "--dry-run"]) == 0
-    assert "dry run" in capsys.readouterr().out
+def test_complete_names():
+    assert cli._complete_names("gi") == ["gitlab_default"]
+    assert set(cli._complete_names("")) == {"gitlab_default", "raas"}
 
 
-def test_setup_dry_run(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("ROTATO_CONFIG_DIR", str(tmp_path))
-    cli.config.record_secret("gl", cli.config.Entry(uuid="U"))
-    rc = cli.main(["setup", "gitlab", "gl", "--user", "alice", "--dry-run"])
-    assert rc == 0
-    assert "dry run" in capsys.readouterr().out
-
-
-def test_list_rotators(monkeypatch, capsys):
-    monkeypatch.setattr(
-        cli.rotators, "REGISTRY", {"gitlab-pat": lambda s: None}
-    )
-    assert cli.main(["list", "rotators"]) == 0
-    assert "gitlab-pat" in capsys.readouterr().out
-
-
-def test_list_secrets(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("ROTATO_CONFIG_DIR", str(tmp_path))
-    cli.config.record_secret("gl", cli.config.Entry(uuid="U"))
-    assert cli.main(["list", "secrets"]) == 0
-    assert "gl\ttoken\tU" in capsys.readouterr().out
-
-
-# --- shell completion ---
-
-
-def test_complete_secrets(monkeypatch, tmp_path):
-    monkeypatch.setenv("ROTATO_CONFIG_DIR", str(tmp_path))
-    cli.config.record_secret("gitlab-pat", cli.config.Entry(uuid="U1"))
-    cli.config.record_secret("npm-token", cli.config.Entry(uuid="U2"))
-    assert cli._complete_secrets("gi") == ["gitlab-pat"]
-    assert set(cli._complete_secrets("")) == {"gitlab-pat", "npm-token"}
-
-
-def test_complete_rotators(monkeypatch):
-    monkeypatch.setattr(
-        cli.rotators, "REGISTRY", {"gitlab-pat": None, "aws-key": None}
-    )
-    assert cli._complete_rotators("gi") == ["gitlab-pat"]
-    assert set(cli._complete_rotators("")) == {"gitlab-pat", "aws-key"}
-
-
-def _subparser(parser, name):
-    action = next(
+def test_print_has_name_completer():
+    parser = cli._build_parser()
+    subs = next(
         a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
     )
-    return action.choices[name]
+    action = next(a for a in subs.choices["print"]._actions if a.dest == "name")
+    assert action.completer is cli._complete_names
 
 
-def _completer_of(subparser, dest):
-    action = next(a for a in subparser._actions if a.dest == dest)
-    return getattr(action, "completer", None)
-
-
-def test_completers_attached_to_actions():
-    parser = cli._build_parser()
-    assert (
-        _completer_of(_subparser(parser, "print"), "secret")
-        is cli._complete_secrets
-    )
-    assert (
-        _completer_of(_subparser(parser, "setup"), "secret")
-        is cli._complete_secrets
-    )
-    assert (
-        _completer_of(_subparser(parser, "refresh"), "name")
-        is cli._complete_rotators
-    )
-
-
-def test_main_invokes_autocomplete_under_env_guard(monkeypatch):
+def test_autocomplete_only_under_env_guard(monkeypatch):
     seen = {}
     monkeypatch.setattr(
         argcomplete, "autocomplete", lambda parser: seen.setdefault("p", parser)
     )
-    monkeypatch.setattr(cli.rotators, "REGISTRY", {})
-    # Without the env var the guard skips autocomplete...
-    assert cli.main(["list", "rotators"]) == 0
+    assert cli.main(["list"]) == 0
     assert "p" not in seen
-    # ...with it set, main invokes autocomplete on the built parser.
     monkeypatch.setenv("_ARGCOMPLETE", "1")
-    assert cli.main(["list", "rotators"]) == 0
+    assert cli.main(["list"]) == 0
     assert isinstance(seen.get("p"), argparse.ArgumentParser)

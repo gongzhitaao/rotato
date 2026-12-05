@@ -1,7 +1,7 @@
 [project]
 name = "rotato"
-version = "0.4.0"
-description = "Serverless secret/key rotation into Bitwarden Secrets Manager"
+version = "0.5.0"
+description = "Print your tokens from Bitwarden Secrets Manager by name"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -10,10 +10,9 @@ authors = [{ name = "Zhitao Gong", email = "zhitaao.gong@gmail.com" }]
 keywords = [
     "bitwarden",
     "secrets",
-    "secret-rotation",
     "credentials",
     "cli",
-    "cloud-run",
+    "git-credential",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -31,7 +30,6 @@ classifiers = [
 dependencies = [
     "argcomplete>=3.7.0",
     "bitwarden-sdk>=2.1.0",
-    "httpx2>=2.10.0",
 ]
 
 [project.urls]
